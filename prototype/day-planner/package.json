@@ -1,0 +1,15 @@
+{
+  "name": "walking-app-day-planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype: turn a list of places into day-by-day walking plans from the hotel.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "plan": "node cli.js",
+    "test": "node --test"
+  }
+}

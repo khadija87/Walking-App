@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day Planner</title>
+  <style>
+    :root {
+      --bg: #f7f6f2; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6a64; --border: #e2e0d8; --grid: #eceae3;
+      --accent: #2f6f4f; --accent-text: #ffffff; --bad: #a33a2b; --bad-bg: #f8e1dd; --lunch: #8a5a00; --lunch-bg: #fbefd5;
+      --day1: #1f77b4; --day2: #d1495b; --day3: #2e8540; --day4: #8e5ac8; --day5: #c77700; --day6: #00838f; --day7: #b5487f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161614; --surface: #20201d; --text: #ecebe6; --muted: #a09f97; --border: #34332e; --grid: #2a2a26;
+        --accent: #6fbf94; --accent-text: #10140f; --bad: #f19b8e; --bad-bg: #3d211d; --lunch: #f0c46a; --lunch-bg: #3a2f17;
+        --day1: #6cb4ee; --day2: #f08a98; --day3: #74c98a; --day4: #b99bea; --day5: #f2ae4b; --day6: #4fc7d1; --day7: #ec8fbf;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    h2 { font-size: 1.125rem; margin: 0; }
+    .lede { color: var(--muted); margin: 0 0 20px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    label { display: block; font-weight: 600; font-size: .875rem; margin-bottom: 4px; }
+    input, select, textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+    textarea { min-height: 110px; font: 13px/1.4 ui-monospace, monospace; resize: vertical; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 12px; }
+    .wide { grid-column: 1 / -1; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    button, .file { font: inherit; border-radius: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: .9375rem; }
+    .file input { display: none; }
+    button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 10px 18px; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .hint { color: var(--muted); font-size: .8125rem; margin: 6px 0 0; }
+    .error-box { color: var(--bad); margin: 12px 0 0; }
+    .map { margin-top: 24px; padding: 8px; }
+    .map svg { display: block; width: 100%; height: auto; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .8125rem; color: var(--muted); padding: 4px 8px 6px; }
+    .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+    .days { display: grid; gap: 12px; margin-top: 16px; }
+    .day { border-left: 4px solid var(--c); }
+    .day header { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; }
+    .stats { color: var(--muted); font-size: .875rem; }
+    ol.timeline { list-style: none; margin: 0; padding: 0; }
+    .timeline li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 6px 0; border-top: 1px solid var(--grid); }
+    .timeline li:first-child { border-top: 0; }
+    .time { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .name { font-weight: 600; }
+    .num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: var(--surface); font-size: .75rem; font-weight: 700; margin-right: 6px; vertical-align: 1px; }
+    .meta { color: var(--muted); font-size: .8125rem; }
+    .tag { font-size: .75rem; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--lunch-bg); color: var(--lunch); margin-left: 6px; white-space: nowrap; }
+    .lunch .name { color: var(--lunch); }
+    .left { margin-top: 16px; }
+    .left ul { margin: 8px 0 0; padding-left: 20px; }
+    .left li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Plan your walking days</h1>
+  <p class="lede">Load the places you exported from the import step, tell us where you're staying, and get one walking loop per day.</p>
+
+  <section class="panel">
+    <label for="places">Places (places.json)</label>
+    <textarea id="places" spellcheck="false"></textarea>
+    <div class="row">
+      <label class="file">Load places.json<input type="file" id="file" accept=".json,application/json"></label>
+      <button id="sample">Use sample NYC trip</button>
+    </div>
+    <p class="hint" id="count"></p>
+
+    <div class="grid">
+      <div class="wide"><label for="hotel">Hotel (name, latitude, longitude)</label>
+        <input id="hotel" placeholder="Hotel near Herald Square, 40.7497, -73.9877"></div>
+      <div><label for="start">First day</label><input id="start" type="date" value="2027-04-12"></div>
+      <div><label for="days">Days</label><input id="days" type="number" min="1" max="14" value="3"></div>
+      <div><label for="pace">Pace</label><select id="pace"></select></div>
+      <div><label for="from">Leave hotel</label><input id="from" type="time" value="09:30"></div>
+      <div><label for="to">Back by</label><input id="to" type="time" value="18:30"></div>
+    </div>
+    <div class="row"><button id="go" class="primary">Plan my days</button></div>
+    <p class="error-box" id="error" hidden></p>
+  </section>
+
+  <div id="out"></div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const color = (d) => `var(--day${(d % 7) + 1})`;
+  const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+  let sample;
+
+  function setPlaces(places) {
+    $('places').value = JSON.stringify({ places }, null, 1);
+    updateCount();
+  }
+
+  function readPlaces() {
+    const data = JSON.parse($('places').value);
+    return Array.isArray(data) ? data : data.places;
+  }
+
+  function updateCount() {
+    try { $('count').textContent = `${readPlaces().length} places loaded.`; }
+    catch { $('count').textContent = 'That doesn’t look like a places.json file.'; }
+  }
+
+  function readHotel() {
+    const parts = $('hotel').value.split(',').map((s) => s.trim());
+    const [lng, lat] = [Number(parts.pop()), Number(parts.pop())];
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('Enter the hotel as: name, latitude, longitude');
+    return { name: parts.join(', ') || 'Hotel', lat, lng };
+  }
+
+  async function init() {
+    sample = await (await fetch('/api/sample')).json();
+    $('pace').innerHTML = sample.paces.map((p) => `<option value="${p.id}" ${p.id === 'moderate' ? 'selected' : ''}>${esc(p.label)} · ${p.maxWalkKm} km</option>`).join('');
+    useSample();
+  }
+
+  function useSample() {
+    setPlaces(sample.places);
+    $('hotel').value = `${sample.hotel.name}, ${sample.hotel.lat}, ${sample.hotel.lng}`;
+  }
+
+  async function run() {
+    $('error').hidden = true;
+    $('go').disabled = true;
+    try {
+      const body = {
+        places: readPlaces(),
+        hotel: readHotel(),
+        startDate: $('start').value,
+        numDays: Number($('days').value),
+        pace: $('pace').value,
+        dayStart: $('from').value,
+        dayEnd: $('to').value,
+      };
+      const res = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const plan = await res.json();
+      if (!res.ok) throw new Error(plan.error);
+      render(plan);
+    } catch (err) {
+      $('error').textContent = err instanceof SyntaxError ? 'The places box doesn’t contain valid JSON.' : err.message;
+      $('error').hidden = false;
+    } finally {
+      $('go').disabled = false;
+    }
+  }
+
+  function render(plan) {
+    $('out').innerHTML = mapSvg(plan) + `<div class="days">${plan.days.map(dayCard).join('')}</div>` + leftOut(plan);
+  }
+
+  function mapSvg(plan) {
+    const pts = [plan.hotel, ...plan.days.flatMap((d) => d.stops.filter((s) => s.type === 'visit'))];
+    const lat0 = pts.reduce((a, p) => a + p.lat, 0) / pts.length;
+    const kx = Math.cos((lat0 * Math.PI) / 180);
+    const xs = pts.map((p) => p.lng * kx), ys = pts.map((p) => -p.lat);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const W = 800, pad = 28;
+    const scale = (W - 2 * pad) / Math.max(maxX - minX, (maxY - minY) * 1.25, 1e-6);
+    const H = Math.max(240, Math.round((maxY - minY) * scale + 2 * pad));
+    const xy = (p) => [pad + (p.lng * kx - minX) * scale, pad + (-p.lat - minY) * scale];
+
+    const routes = plan.days.map((day, d) => {
+      const stops = day.stops.filter((s) => s.type === 'visit');
+      if (!stops.length) return '';
+      const line = [plan.hotel, ...stops, plan.hotel].map((p) => xy(p).map((v) => v.toFixed(1)).join(',')).join(' ');
+      const dots = stops.map((s, i) => {
+        const [x, y] = xy(s);
+        return `<g><title>Day ${d + 1}, stop ${i + 1}: ${esc(s.name)}</title>
+          <circle cx="${x}" cy="${y}" r="10" fill="${color(d)}" stroke="var(--surface)" stroke-width="2"/>
+          <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--surface)">${i + 1}</text></g>`;
+      }).join('');
+      return `<polyline points="${line}" fill="none" stroke="${color(d)}" stroke-width="3" stroke-linejoin="round" opacity=".85"/>${dots}`;
+    }).join('');
+
+    const [hx, hy] = xy(plan.hotel);
+    const legend = plan.days.map((d, i) => `<span style="--c:${color(i)}">Day ${i + 1}</span>`).join('');
+    return `<section class="panel map" aria-label="Map of the planned days">
+      <svg viewBox="0 0 ${W} ${H}" role="img">
+        <rect width="${W}" height="${H}" fill="var(--bg)" rx="8"/>
+        ${routes}
+        <g><title>${esc(plan.hotel.name)}</title><rect x="${hx - 9}" y="${hy - 9}" width="18" height="18" rx="3" fill="var(--text)"/>
+          <text x="${hx}" y="${hy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--bg)">H</text></g>
+      </svg>
+      <div class="legend">${legend}<span style="--c:var(--text)">Hotel</span><span style="--c:transparent">Lines are straight, not actual streets</span></div>
+    </section>`;
+  }
+
+  function dayCard(day, d) {
+    const date = new Date(day.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    let n = 0;
+    const rows = day.stops.map((s) => {
+      if (s.type === 'lunch') {
+        return `<li class="lunch"><span class="time">${s.start}</span><div><span class="name">Lunch break</span>
+          <div class="meta">${s.near ? `Find somewhere near ${esc(s.near)} · ` : ''}until ${s.end}</div></div></li>`;
+      }
+      n += 1;
+      const walk = `${s.walkMinutes} min walk (${s.walkKm} km)`;
+      const wait = s.waitMinutes ? ` · opens ${s.start}, ${s.waitMinutes} min wait` : '';
+      return `<li><span class="time">${s.start}</span><div>
+        <span class="name"><span class="num">${n}</span>${esc(s.name)}</span>${s.lunch ? '<span class="tag">Lunch</span>' : ''}
+        <div class="meta">${walk}${wait} · ${s.visitMinutes} min visit, until ${s.end}${s.note ? ` · ${esc(s.note)}` : ''}</div></div></li>`;
+    }).join('');
+
+    const body = n
+      ? `<ol class="timeline">
+          <li><span class="time">${day.start}</span><div class="meta">Leave the hotel</div></li>
+          ${rows}
+          <li><span class="time">${day.backAtHotel}</span><div class="meta">Back at the hotel · ${day.returnWalk.minutes} min walk</div></li>
+        </ol>`
+      : '<p class="meta">Free day: nothing planned.</p>';
+
+    return `<section class="panel day" style="--c:${color(d)}">
+      <header><h2>Day ${d + 1} · ${DAY_NAMES[day.weekday]}, ${date}</h2>
+        <span class="stats">${day.walkKm} km · ${Math.floor(day.walkMinutes / 60)} h ${day.walkMinutes % 60} min walking</span></header>
+      ${body}
+    </section>`;
+  }
+
+  function leftOut(plan) {
+    if (!plan.unscheduled.length) return '';
+    return `<section class="panel left"><h2>Not planned</h2><ul>
+      ${plan.unscheduled.map((u) => `<li><strong>${esc(u.name)}</strong>: ${esc(u.reason)}</li>`).join('')}
+    </ul></section>`;
+  }
+
+  $('file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('places').value = await file.text();
+    updateCount();
+  });
+  $('places').addEventListener('input', updateCount);
+  $('sample').onclick = useSample;
+  $('go').onclick = run;
+  init();
+</script>
+</body>
+</html>
