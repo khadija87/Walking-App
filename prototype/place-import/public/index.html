@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Place Import</title>
+  <style>
+    :root {
+      --bg: #f7f6f2; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6a64; --border: #e2e0d8;
+      --accent: #2f6f4f; --accent-text: #ffffff;
+      --ok: #2f6f4f; --ok-bg: #e4f1e9; --warn: #8a5a00; --warn-bg: #fbefd5; --bad: #a33a2b; --bad-bg: #f8e1dd;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161614; --surface: #20201d; --text: #ecebe6; --muted: #a09f97; --border: #34332e;
+        --accent: #6fbf94; --accent-text: #10140f;
+        --ok: #8fd3ad; --ok-bg: #1f3329; --warn: #f0c46a; --warn-bg: #3a2f17; --bad: #f19b8e; --bad-bg: #3d211d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    .lede { color: var(--muted); margin: 0 0 20px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    textarea { min-height: 180px; resize: vertical; }
+    .row { display: flex; gap: 12px; align-items: end; margin-top: 12px; flex-wrap: wrap; }
+    .row > div { flex: 1 1 180px; }
+    button { font: inherit; border-radius: 8px; padding: 10px 16px; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .hint { color: var(--muted); font-size: .875rem; margin-top: 8px; }
+    .summary { display: flex; gap: 8px; flex-wrap: wrap; margin: 24px 0 12px; align-items: center; }
+    .chip { font-size: .8125rem; font-weight: 600; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+    .matched, .confirmed { background: var(--ok-bg); color: var(--ok); }
+    .review, .needs_name { background: var(--warn-bg); color: var(--warn); }
+    .not_found, .error { background: var(--bad-bg); color: var(--bad); }
+    .spacer { flex: 1; }
+    ul.results { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .card header { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+    .input { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+    .place { font-weight: 600; margin-top: 4px; }
+    .addr { color: var(--muted); font-size: .875rem; }
+    .note { font-size: .875rem; margin-top: 4px; }
+    .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .actions select { flex: 1 1 100%; min-width: 0; padding: 6px 8px; text-overflow: ellipsis; }
+    .actions button { padding: 6px 12px; font-size: .875rem; }
+    a { color: var(--accent); }
+    .removed { opacity: .45; }
+    .error-box { margin-top: 16px; color: var(--bad); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Import your places</h1>
+  <p class="lede">Paste the places you want to visit, one per line. Notes after a dash or in brackets are kept.</p>
+
+  <section class="panel">
+    <label for="text">Your places</label>
+    <textarea id="text" spellcheck="false">1. Joe's Pizza - best slice in town
+2. The Met
+3. Museum of Modern Art
+- High Line 🌿
+- Katz's Deli (pastrami!)
+Shake Shack
+Little Island
+https://www.google.com/maps/place/Strand+Book+Store/@40.7333,-73.9906,17z
+https://maps.app.goo.gl/abc123
+Some Rooftop Bar I Heard About</textarea>
+    <div class="row">
+      <div>
+        <label for="city">City</label>
+        <select id="city"></select>
+      </div>
+      <button id="go" class="primary">Find places</button>
+    </div>
+    <p class="hint" id="provider-hint"></p>
+    <p class="error-box" id="error" hidden></p>
+  </section>
+
+  <div class="summary" id="summary" hidden></div>
+  <ul class="results" id="results"></ul>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const LABELS = { matched: 'Matched', confirmed: 'Confirmed', review: 'Check this', not_found: 'Not found', needs_name: 'Needs a name', error: 'Error' };
+  let state = [];
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const osmLink = (p) => `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=18/${p.lat}/${p.lng}`;
+
+  async function init() {
+    const res = await fetch('/api/cities');
+    const { cities, provider } = await res.json();
+    $('city').innerHTML = cities.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    $('provider-hint').textContent = provider === 'sample'
+      ? 'Offline mode: searching a small built-in set of NYC places.'
+      : 'Searching OpenStreetMap (Photon). Big lists take a few seconds.';
+  }
+
+  async function run() {
+    $('go').disabled = true;
+    $('go').textContent = 'Searching…';
+    $('error').hidden = true;
+    try {
+      const res = await fetch('/api/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: $('text').value, cityId: $('city').value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      state = data.results.map((r) => ({ ...r, removed: false, confirmed: r.status === 'matched' }));
+      render();
+    } catch (err) {
+      $('error').textContent = err.message;
+      $('error').hidden = false;
+    } finally {
+      $('go').disabled = false;
+      $('go').textContent = 'Find places';
+    }
+  }
+
+  function render() {
+    const counts = {};
+    for (const r of state) if (!r.removed) counts[shown(r)] = (counts[shown(r)] ?? 0) + 1;
+    const ready = state.filter((r) => !r.removed && r.confirmed && r.match).length;
+
+    $('summary').hidden = false;
+    $('summary').innerHTML =
+      Object.entries(counts).map(([s, n]) => `<span class="chip ${s}">${n} ${LABELS[s]}</span>`).join('') +
+      `<span class="spacer"></span><button id="export" ${ready ? '' : 'disabled'}>Export ${ready} places</button>`;
+    $('export').onclick = exportJson;
+
+    $('results').innerHTML = state.map(card).join('');
+  }
+
+  // A place the user confirmed or picked counts as ready, whatever the first search said.
+  const shown = (r) => (r.status === 'review' && r.confirmed ? 'confirmed' : r.status);
+  const pct = (score) => `${Math.round(score * 100)}% match`;
+
+  function card(r, i) {
+    const options = r.alternatives.map((a, j) =>
+      `<option value="${j}" ${r.match && a.id === r.match.id ? 'selected' : ''}>${esc(a.name)} — ${esc(a.address || a.category)} (${pct(a.score)})</option>`).join('');
+
+    const place = r.match
+      ? `<div class="place">${esc(r.match.name)} <a href="${osmLink(r.match)}" target="_blank" rel="noopener">map</a></div>
+         <div class="addr">${esc(r.match.address || r.match.category)}</div>`
+      : `<div class="addr">${esc(r.message ?? 'No match nearby. Try a fuller name or add the neighborhood.')}</div>`;
+
+    const choose = r.alternatives.length > 1 || (r.status === 'review')
+      ? `<select data-i="${i}" class="pick">${options}</select>` : '';
+    const confirm = r.status === 'review' && !r.confirmed ? `<button data-i="${i}" class="confirm">Confirm</button>` : '';
+
+    return `<li class="card ${r.removed ? 'removed' : ''}">
+      <header><span class="input">${esc(r.raw)}</span>
+        <span class="chip ${shown(r)}">${LABELS[shown(r)]}</span></header>
+      ${place}
+      ${r.note ? `<div class="note">Note: ${esc(r.note)}</div>` : ''}
+      <div class="actions">${choose}${confirm}
+        <button data-i="${i}" class="remove">${r.removed ? 'Undo' : 'Remove'}</button></div>
+    </li>`;
+  }
+
+  $('results').addEventListener('change', (e) => {
+    if (!e.target.classList.contains('pick')) return;
+    const r = state[e.target.dataset.i];
+    r.match = r.alternatives[e.target.value];
+    r.confirmed = true;
+    render();
+  });
+
+  $('results').addEventListener('click', (e) => {
+    const i = e.target.dataset.i;
+    if (i === undefined) return;
+    if (e.target.classList.contains('confirm')) state[i].confirmed = true;
+    if (e.target.classList.contains('remove')) state[i].removed = !state[i].removed;
+    render();
+  });
+
+  function exportJson() {
+    const places = state
+      .filter((r) => !r.removed && r.confirmed && r.match)
+      .map(({ match, note, raw }) => ({ ...match, note: note ?? null, input: raw }));
+    const blob = new Blob([JSON.stringify({ city: $('city').value, places }, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'places.json' });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  $('go').onclick = run;
+  init();
+</script>
+</body>
+</html>
